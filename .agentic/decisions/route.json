@@ -39,10 +39,6 @@
     "ambiguous": {
       "type": "noul",
       "instructions": "Is the request too ambiguous to implement correctly without asking the user a clarifying question?"
-    },
-    "design_contested": {
-      "type": "noul",
-      "instructions": "Are there several reasonable design approaches with real trade-offs, so that getting independent opinions before implementing would likely change the plan?"
     }
   },
   "verdict": {
@@ -57,18 +53,6 @@
     "large": {
       "from": "size",
       "scoreAtLeast": 2.5
-    },
-    "council": {
-      "any": [
-        {
-          "from": "size",
-          "scoreAtLeast": 2.5
-        },
-        {
-          "from": "design_contested",
-          "noulAtLeast": 0.6
-        }
-      ]
     }
   },
   "tier": {

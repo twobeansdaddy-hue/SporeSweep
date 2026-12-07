@@ -46,7 +46,8 @@ function realpath(p) { try { return realpathSync(p); } catch { return p; } }
 function installMethod(path) {
   if (isAppBundled(path) || isAppBundled(realpath(path))) return 'app';
   const root = sh('npm', ['root', '-g']);
-  if (root.ok && isNpmInstall(realpath(path), root.out)) return 'npm';
+  // npm root도 실제 경로로 푼다. 접두 폴더가 심볼릭 링크 아래면(macOS의 /var → /private/var 등) 글자 비교가 어긋난다.
+  if (root.ok && isNpmInstall(realpath(path), realpath(root.out))) return 'npm';
   // 그 실행 파일이 update 하위 명령을 갖고 있을 때만 스스로 업데이트하게 한다.
   const help = sh(path, ['--help'], 15000);
   return help.ok && /^\s+update\s/m.test(help.out) ? 'self' : '';

@@ -1,9 +1,10 @@
 // 공통 유틸: 저장소 루트 찾기, .env 로드, 설정 로드, 외부 CLI 실행
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, lstatSync, readlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 export const EXIT_FALLBACK = 75; // 오케스트레이터에게 "대체 경로로 가라"는 신호
 
@@ -329,8 +330,8 @@ export function withTier(config, tier, fixed = {}) {
   return { ...config, stages };
 }
 
-// 한 등급에서 실제로 쓰일 값 (council 제외: 파이프라인이 부르지 않는다).
-export const TIER_TARGETS = [['review', 'codex'], ['implement', 'codex'], ['research', 'agy'], ['subagents', 'reviewer'], ['subagents', 'researcher']];
+// 한 등급에서 실제로 쓰일 값.
+export const TIER_TARGETS = [['review', 'codex'], ['implement', 'codex'], ['review', 'agy'], ['research', 'agy'], ['subagents', 'reviewer'], ['subagents', 'researcher']];
 export function tierSelection(config, tier) {
   const cfg = withTier(config, tier);
   const out = {};
@@ -388,12 +389,24 @@ export const QUOTA_RE = /usage limit|rate[ -]?limit|quota|429|too many requests|
 
 // agy를 실행할 작업 폴더를 준비한다: <root>/.agentic/tmp/agy/.agents/hooks.json이 키 파일 가드(agy-guard.mjs)를 부른다.
 // agy는 현재 폴더에서 프로젝트 루트까지 .agents/를 찾으므로, 이 폴더에서 연 agy에만 가드가 걸린다.
+// 훅 명령 문자열. agy는 Windows에서 훅을 cmd.exe로 실행하므로 작은따옴표가 아니라 큰따옴표로 감싼다
+// (작은따옴표면 "The filename, directory name, or volume label syntax is incorrect"로 훅이 실패하고, 가드는 실패를 거부로 처리해 모든 도구가 막힌다. agy 1.5.21 실측).
+// Windows 경로에는 큰따옴표가 들어갈 수 없다.
+export function hookCommand(exec, script, platform = process.platform) {
+  if (platform === 'win32') return `"${exec}" "${script}"`;
+  return `${shQuote(exec)} ${shQuote(script)}`;
+}
+
 export function agyWorkspace(root) {
   const dir = join(root, '.agentic', 'tmp', 'agy');
   mkdirSync(join(dir, '.agents'), { recursive: true });
   const guard = join(dirname(fileURLToPath(import.meta.url)), 'agy-guard.mjs');
-  const hooks = { 'agentic-kit-guard': { PreToolUse: [{ matcher: '*', hooks: [{ command: `${shQuote(process.execPath)} ${shQuote(guard)}`, timeout: 10 }] }] } };
-  writeFileSync(join(dir, '.agents', 'hooks.json'), JSON.stringify(hooks, null, 2) + '\n');
+  const hooks = { 'agentic-kit-guard': { PreToolUse: [{ matcher: '*', hooks: [{ command: hookCommand(process.execPath, guard), timeout: 10 }] }] } };
+  const file = join(dir, '.agents', 'hooks.json'), text = JSON.stringify(hooks, null, 2) + '\n';
+  // 여러 agy를 동시에 띄울 때 다른 실행이 읽는 중인 파일을 비우지 않도록, 내용이 같으면 다시 쓰지 않는다.
+  let cur = null;
+  try { cur = readFileSync(file, 'utf8'); } catch { /* 없음 */ }
+  if (cur !== text) writeFileSync(file, text);
   return dir;
 }
 
@@ -417,9 +430,220 @@ export function exitFailure(res) {
 //   정상 답변에 흔한 "429"·"rate limit"만으로는 판정하지 않는다.
 const AGY_HEADLESS_RE = /^\s*jetski:\s*no output produced/im;
 const AGY_QUOTA_RE = /usage limit|exhausted your quota|quota (exceeded|exhausted)|resource[_ ]exhausted|too many requests|try again (at|in|later)/i;
+// git 작업 트리 지문: HEAD, 상태, 추적 파일 diff, 새 파일(무시 대상 제외) 내용 해시. 저장소 최상위 기준으로 뜬다.
+// agy를 실행하기 전후에 비교해, 외부 에이전트가 저장소를 바꿨는지 알아낸다.
+// git 저장소가 아니면 null. git 명령이 실패하거나 출력이 너무 크면 예외 (빈 출력을 해시해 감지가 무력화되지 않게).
+export function gitSnapshot(dir) {
+  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, encoding: 'utf8' });
+  if (top.error || top.status !== 0) return null;
+  const root = top.stdout.trim();
+  const git = (a) => {
+    const r = spawnSync('git', a, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    if (r.error || r.status !== 0) throw new Error(`작업 트리 지문을 뜨지 못함: git ${a[0]} ${r.error ? r.error.code ?? r.error.message : `종료 코드 ${r.status}`}`);
+    return r.stdout;
+  };
+  const h = createHash('sha256');
+  // 커밋이 없는 새 저장소는 HEAD가 없다.
+  const head = spawnSync('git', ['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root, encoding: 'utf8' });
+  h.update(head.status === 0 ? head.stdout : 'no-head');
+  h.update(git(['status', '--porcelain=v1', '-z', '--untracked-files=all']));
+  // HEAD→인덱스, 인덱스→작업 트리를 따로 본다 (스테이징만 바뀐 경우도 잡는다. HEAD가 없어도 동작).
+  h.update(git(['diff', '--cached', '--binary']));
+  h.update(git(['diff', '--binary']));
+  for (const f of git(['ls-files', '-z', '--others', '--exclude-standard']).split('\0').filter(Boolean)) {
+    h.update(f);
+    // 무시되지 않은 하위 저장소는 끝이 /인 폴더로 나온다. 링크·폴더는 hash-object가 실패하므로 경로·링크 대상만 본다.
+    let st = null;
+    try { st = lstatSync(join(root, f)); } catch { /* 사라짐 */ }
+    if (st?.isFile()) h.update(git(['hash-object', '--', f]));
+    else if (st?.isSymbolicLink()) { try { h.update(`link:${readlinkSync(join(root, f))}`); } catch { h.update('link:?'); } }
+    else h.update(st ? `dir:${f}` : `gone:${f}`);
+  }
+  return h.digest('hex');
+}
+
+// 키 파일(.env, .env.*) 경로인가. 예시 파일(.env.example·.env.sample·.env.template)은 아니다. 경로의 마지막 조각만 본다.
+const KEY_FILE_EXAMPLES = new Set(['.env.example', '.env.sample', '.env.template']);
+export function isKeyFilePath(p) {
+  const base = String(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop();
+  return /^\.env(\.[\w.-]+)?$/.test(base) && !KEY_FILE_EXAMPLES.has(base);
+}
+
+// 리뷰어 출력에서 지적 목록만 골라낸다 (AGENTS.md "리뷰 결과 형식"). 앞뒤 안내 문장은 버린다.
+// ok: 지적이 하나 이상이거나 NO_ISSUES가 단독 줄로 있을 때. 둘 다 없으면 형식이 아닌 출력.
+export function parseReview(text) {
+  const lines = String(text ?? '').split(/\r?\n/);
+  const items = lines.filter((l) => /^\s*-\s*\[(must_fix|should_fix|nit)\]/.test(l)).map((l) => l.trim());
+  const counts = { must_fix: 0, should_fix: 0, nit: 0 };
+  for (const l of items) counts[l.match(/\[(must_fix|should_fix|nit)\]/)[1]]++;
+  if (items.length) return { ok: true, text: items.join('\n'), counts };
+  if (lines.some((l) => l.trim() === 'NO_ISSUES')) return { ok: true, text: 'NO_ISSUES', counts };
+  return { ok: false, text: '', counts };
+}
+
+// agy 리뷰 출력 판정. headless 권한 거부 안내가 가장 먼저(형식에 맞는 줄이 섞여도 실패),
+// 그다음 리뷰 형식이 맞으면 채택한다. 한도 문구 판정은 형식이 아닐 때만 쓴다
+// (리뷰 형식에는 ## 제목이 없어, 지적 본문의 "too many requests" 같은 말을 한도 초과로 오인하지 않게).
+export function classifyAgyReview(text) {
+  if (AGY_HEADLESS_RE.test(String(text ?? ''))) return { ok: false, reason: 'Antigravity headless 모드 권한 거부' };
+  const review = parseReview(text);
+  if (review.ok) return review;
+  const notice = agyFailure(text);
+  return { ok: false, reason: notice ? `Antigravity ${notice}` : '리뷰 형식이 아닌 출력 (지적 목록도 NO_ISSUES도 없음)' };
+}
+
 export function agyFailure(text) {
   if (!text) return null;
   if (AGY_HEADLESS_RE.test(text)) return 'headless 모드 권한 거부';
   if (text.length < 400 && !/^#{2,3} /m.test(text) && AGY_QUOTA_RE.test(text)) return '사용 한도 초과';
   return null;
+}
+
+// Orca 워커 설정 (config.json의 orca). 없거나 빈 값은 기본값, 잘못된 값은 기본값을 쓰고 errors에 남긴다.
+// enabled가 참일 때만 오케스트레이터가 독립 단계를 Orca 워커에 나눠 맡긴다 (PIPELINE "Orca 워커로 나눠 구현").
+export const ORCA_DEFAULTS = { enabled: false, agent: 'claude', maxWorkers: 4, timeoutMs: 20000 };
+export function orcaSettings(config) {
+  const raw = config?.orca, errors = [];
+  const out = { ...ORCA_DEFAULTS, errors };
+  if (raw === undefined || raw === null) return out;
+  if (typeof raw !== 'object' || Array.isArray(raw)) { errors.push('orca는 객체여야 함'); return out; }
+  if (raw.enabled !== undefined && raw.enabled !== null) {
+    if (typeof raw.enabled === 'boolean') out.enabled = raw.enabled; else errors.push('orca.enabled는 true/false');
+  }
+  if (raw.agent !== undefined && raw.agent !== '') {
+    // Orca 에이전트 ID는 명령 인수로 넘어가므로 소문자·숫자·하이픈만 받는다.
+    if (typeof raw.agent === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(raw.agent)) out.agent = raw.agent;
+    else errors.push(`orca.agent "${raw.agent}"는 Orca 에이전트 ID(소문자·숫자·하이픈)여야 함`);
+  }
+  const int = (key, min, max) => {
+    const v = raw[key];
+    if (v === undefined || v === null || v === '') return;
+    if (Number.isInteger(v) && v >= min && v <= max) out[key] = v; else errors.push(`orca.${key}는 ${min}~${max} 정수`);
+  };
+  int('maxWorkers', 1, 8);
+  int('timeoutMs', 1000, 600000);
+  return out;
+}
+
+// orca CLI 조사 결과로 지금 워커를 쓸 수 있는지 판정한다 (외부 호출 없음, orca.mjs가 조사해서 넘긴다).
+// probes: { installed, version, status: `orca status --json` 결과, current: `orca worktree current --json` 결과,
+//           agents: `orca agent installed --json` 결과, root: 이 체크아웃의 git 최상위 경로,
+//           errors: { status|current|agents: 시간 초과·출력 해석 실패 설명 } } — 실행하지 못한 항목은 null.
+// env: ORCA_TERMINAL_HANDLE이 있어야 오케스트레이터가 Orca 터미널 안에 있다 (밖이면 Run을 만들 수 없다).
+// Orca는 등록된 저장소 안의 다른 체크아웃(예: .claude/worktrees/…)도 상위 작업 공간으로 찾아 주므로,
+// 작업 공간 경로가 이 체크아웃과 같을 때만 통과로 본다 (아니면 워커가 엉뚱한 체크아웃에서 갈라진다).
+export function samePath(a, b, platform = process.platform) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const norm = (p) => { const s = p.replace(/\\/g, '/').replace(/\/+$/, ''); return platform === 'win32' ? s.toLowerCase() : s; };
+  return norm(a) === norm(b);
+}
+export function assessOrca(settings, probes = {}, env = {}, platform = process.platform) {
+  const wsPath = probes.current?.result?.worktree?.path;
+  const checks = {
+    installed: !!probes.installed,
+    runtime: probes.status?.result?.runtime?.reachable === true,
+    terminal: typeof env.ORCA_TERMINAL_HANDLE === 'string' && env.ORCA_TERMINAL_HANDLE.trim() !== '',
+    workspace: probes.current?.ok === true && samePath(wsPath, probes.root, platform),
+    agent: Array.isArray(probes.agents?.result?.agents) && probes.agents.result.agents.some((a) => a?.id === settings.agent),
+  };
+  const errs = probes.errors ?? {};
+  const steps = [
+    ['installed', 'orca CLI가 설치되어 있지 않음', 'Orca 앱 설치 (orca CLI가 PATH에 있어야 함)'],
+    ['runtime', errs.status ?? 'Orca 런타임에 연결되지 않음', errs.status ? 'Orca 앱 상태 확인 후 다시 실행 (config.json orca.timeoutMs)' : 'orca open 으로 Orca 앱 실행'],
+    ['terminal', '오케스트레이터가 Orca 터미널 밖에서 실행 중 (ORCA_TERMINAL_HANDLE 없음)', 'Orca에서 이 저장소를 열고 그 안의 Claude Code에서 작업 (orca repo add --path <저장소>)'],
+    ['workspace', errs.current ?? (wsPath ? `현재 체크아웃이 Orca 작업 공간이 아님 (Orca는 ${wsPath}로 봄)` : '현재 폴더가 Orca 작업 공간이 아님'),
+      'orca repo add --path <저장소> 로 등록하고, Orca가 만든 작업 공간(worktree) 안에서 실행'],
+    ['agent', errs.agents ?? `Orca에 에이전트 "${settings.agent}"가 없음`, 'orca agent installed 로 ID 확인 후 config.json orca.agent 수정'],
+  ];
+  const failed = steps.filter(([k]) => !checks[k]);
+  let reason = '';
+  if (!settings.enabled) reason = 'orca.enabled가 거짓 (config.json)';
+  else if (settings.errors?.length) reason = `설정 오류: ${settings.errors.join(', ')}`;
+  else if (failed.length) reason = failed[0][1];
+  return {
+    enabled: settings.enabled,
+    ready: settings.enabled && !settings.errors?.length && !failed.length,
+    reason,
+    version: probes.version ?? '',
+    agent: settings.agent,
+    maxWorkers: settings.maxWorkers,
+    checks,
+    next: failed.map(([, , hint]) => hint),
+  };
+}
+
+// UI 검사 설정 (config.json의 ui.impeccable). impeccable(npm, Apache-2.0)의 규칙 검사기 `detect`를 쓴다.
+// 제3자 코드를 내려받아 실행하므로 기본은 꺼짐이고, 버전은 정확히 고정한다 (범위·latest 금지).
+export const UI_CHECK_DEFAULTS = { enabled: false, version: '4.9.0', timeoutMs: 180000, paths: [] };
+export function uiCheckSettings(config) {
+  const raw = config?.ui?.impeccable, errors = [];
+  const out = { ...UI_CHECK_DEFAULTS, paths: [], errors };
+  if (raw === undefined || raw === null) return out;
+  if (typeof raw !== 'object' || Array.isArray(raw)) { errors.push('ui.impeccable은 객체여야 함'); return out; }
+  if (raw.enabled !== undefined && raw.enabled !== null) {
+    if (typeof raw.enabled === 'boolean') out.enabled = raw.enabled; else errors.push('ui.impeccable.enabled는 true/false');
+  }
+  if (raw.version !== undefined && raw.version !== '') {
+    if (typeof raw.version === 'string' && /^\d+\.\d+\.\d+$/.test(raw.version)) out.version = raw.version;
+    else errors.push(`ui.impeccable.version "${raw.version}"는 정확한 버전(예: 4.9.0)이어야 함`);
+  }
+  if (raw.timeoutMs !== undefined && raw.timeoutMs !== null && raw.timeoutMs !== '') {
+    if (Number.isInteger(raw.timeoutMs) && raw.timeoutMs >= 10000 && raw.timeoutMs <= 1800000) out.timeoutMs = raw.timeoutMs;
+    else errors.push('ui.impeccable.timeoutMs는 10000~1800000 정수');
+  }
+  if (raw.paths !== undefined && raw.paths !== null) {
+    if (Array.isArray(raw.paths) && raw.paths.every(safeRelPath)) out.paths = [...raw.paths];
+    else errors.push('ui.impeccable.paths는 저장소 안의 상대 경로 목록 (절대 경로·..·-로 시작 금지)');
+  }
+  return out;
+}
+
+// 검사 대상 경로: 저장소 안의 상대 경로만. 옵션처럼 보이는 값(-…)은 명령 인수로 넘어가므로 막는다.
+export function safeRelPath(p) {
+  if (typeof p !== 'string' || !p || p.length > 300 || /[\0\r\n]/.test(p)) return false;
+  const s = p.replace(/\\/g, '/');
+  return !s.startsWith('-') && !s.startsWith('/') && !/^[A-Za-z]:/.test(s) && !s.split('/').includes('..');
+}
+
+// 바뀐 파일 중 화면 파일만 고른다 (마크업·스타일·컴포넌트). 의존성·빌드 결과 폴더는 뺀다.
+export const UI_EXTENSIONS = ['.html', '.htm', '.css', '.scss', '.sass', '.less', '.jsx', '.tsx', '.vue', '.svelte', '.astro'];
+const UI_SKIP_DIRS = ['node_modules', 'dist', 'build', '.next', 'out', 'coverage', 'vendor', '.agentic', '.claude'];
+export function pickUiFiles(paths) {
+  const seen = new Set(), out = [];
+  for (const raw of paths ?? []) {
+    const p = String(raw).trim().replace(/\\/g, '/');
+    if (!p || seen.has(p) || !safeRelPath(p)) continue;
+    const lower = p.toLowerCase();
+    if (!UI_EXTENSIONS.some((e) => lower.endsWith(e))) continue;
+    if (p.split('/').some((seg) => UI_SKIP_DIRS.includes(seg))) continue;
+    seen.add(p); out.push(p);
+  }
+  return out;
+}
+
+// `impeccable detect --json` 결과 해석. 종료 코드: 0 지적 없음 / 2 지적 있음 / 그 밖(1 등)은 검사 실패.
+// 지적은 category(slop: AI 티, quality: 품질)와 위치만 남긴다. 파일 경로는 root 기준 상대 경로로 바꾼다.
+export function parseImpeccable(code, stdout, root = '') {
+  if (code !== 0 && code !== 2) return { ok: false, reason: `impeccable 종료 코드 ${code}` };
+  let list;
+  try { list = JSON.parse(String(stdout).trim() || '[]'); } catch { return { ok: false, reason: 'impeccable 출력이 JSON이 아님' }; }
+  if (!Array.isArray(list)) return { ok: false, reason: 'impeccable 출력 형식이 바뀜 (배열 아님)' };
+  const base = String(root).replace(/\\/g, '/').replace(/\/+$/, '');
+  const rel = (f) => {
+    const s = String(f ?? '').replace(/\\/g, '/');
+    return base && s.toLowerCase().startsWith(`${base.toLowerCase()}/`) ? s.slice(base.length + 1) : s;
+  };
+  const findings = list.filter((x) => x && typeof x === 'object').map((x) => ({
+    category: typeof x.category === 'string' ? x.category : 'other',
+    severity: typeof x.severity === 'string' ? x.severity : '',
+    rule: typeof x.antipattern === 'string' ? x.antipattern : '',
+    name: typeof x.name === 'string' ? x.name : '',
+    file: rel(x.file),
+    line: Number.isInteger(x.line) ? x.line : 0,
+    snippet: typeof x.snippet === 'string' ? x.snippet.slice(0, 200) : '',
+  }));
+  if (code === 2 && !findings.length) return { ok: false, reason: 'impeccable이 지적 있음(2)으로 끝났지만 목록이 비어 있음' };
+  const counts = {};
+  for (const f of findings) counts[f.category] = (counts[f.category] ?? 0) + 1;
+  return { ok: true, findings, counts };
 }

@@ -6,12 +6,13 @@
 //       --effort default: 강도를 넘기지 않는다 (강도를 받지 않는 모델용). --model을 바꿀 때는 --effort도 같이 준다.
 // 종료 코드: 0 성공 / 75 대체 경로 필요(미설치·한도·시간 초과·빈 출력) / 2 사용법 오류
 //
-// 주의: agy의 print 모드는 모든 도구 호출을 자동 승인합니다.
+// 주의: agy의 print 모드는 모든 도구 호출을 자동 승인합니다 (파일 편집·셸 명령 포함, agy 1.5.21 실측).
+// 조사 대상이 git 저장소면 실행 전후 작업 트리를 비교해, 바뀌었으면 결과를 버리고 75로 끝낸다.
 // ~/.gemini/antigravity-cli/settings.json 에 금지 목록을 꼭 넣으세요 (README 참고).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findRoot, loadEnv, loadConfig, childEnv, agyWorkspace, stageSettings, withTier, agyModelArgs, agyPinned, pickEffort, hasCommand, run, agyFailure, exitFailure, EXIT_FALLBACK } from './lib.mjs';
+import { findRoot, loadEnv, loadConfig, childEnv, agyWorkspace, stageSettings, withTier, agyModelArgs, agyPinned, pickEffort, hasCommand, run, agyFailure, exitFailure, gitSnapshot, EXIT_FALLBACK } from './lib.mjs';
 
 const ROOT = findRoot(dirname(fileURLToPath(import.meta.url)));
 loadEnv(ROOT);
@@ -52,7 +53,7 @@ if (!hasCommand('agy')) fallback('Antigravity CLI(agy)가 설치되어 있지 �
 
 const outDir = join(ROOT, '.agentic', 'research');
 mkdirSync(outDir, { recursive: true });
-const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+const stamp = `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}`; // 여러 개를 동시에 돌려도 겹치지 않게
 const reportPath = join(outDir, `agy-${draft ? 'draft-' : ''}${stamp}.md`);
 
 // 초안 모드: 결정은 오케스트레이터와 사용자가 한다. 초안은 제안일 뿐이므로 정하지 못한 것을 따로 적게 한다.
@@ -77,7 +78,14 @@ argv.push(...modelArgs);
 argv.push('--print', prompt);
 
 // 키 파일 가드가 걸린 전용 폴더에서 실행하고(조사 대상은 --add-dir), 키트 키를 지운 환경만 넘긴다.
-const res = await run('agy', argv, { cwd: agyWorkspace(ROOT), timeoutMs: CFG.timeoutMs ?? 600000, pty: true, env: childEnv() });
+// print 모드는 파일 편집·셸 명령을 승인 없이 실행할 수 있다 (agy 1.5.21 실측). 조사 대상이 git 저장소면 전후 지문을 비교한다.
+const ws = agyWorkspace(ROOT);
+const snap = () => { try { return gitSnapshot(dir); } catch (e) { fallback(`${e.message}. 변경을 감지할 수 없어 agy를 쓰지 않습니다`); } };
+const before = snap();
+const res = await run('agy', argv, { cwd: ws, timeoutMs: CFG.timeoutMs ?? 600000, pty: true, env: childEnv() });
+if (before !== null && snap() !== before) {
+  fallback(`agy 실행 중 ${dir}의 작업 트리가 바뀌었습니다. 조사 결과를 버립니다. git status·git diff로 무엇이 바뀌었는지 확인하고 되돌릴지 정하세요 (자동으로 되돌리지 않음).`);
+}
 const combined = `${res.stdout}\n${res.stderr}`;
 
 if (res.timedOut) fallback('시간 초과');

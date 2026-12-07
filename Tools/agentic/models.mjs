@@ -42,7 +42,7 @@ function codexDefaults() {
 // 설정 값(config.json stages)이 지금 목록에 있는지. 없으면 오케스트레이터는 목록에서 골라 --model로 덮어쓴다.
 // known: 대조에 쓸 ID (codex는 숨김 모델 포함).
 function configCheck(tool, known) {
-  const stages = tool === 'codex' ? [['review', 'codex'], ['implement', 'codex'], ['council', 'codex']] : [['research', 'agy'], ['council', 'agy']];
+  const stages = tool === 'codex' ? [['review', 'codex'], ['implement', 'codex']] : [['review', 'agy'], ['research', 'agy']];
   const missing = [];
   for (const [stage, agent] of stages) {
     let model = '';

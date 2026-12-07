@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Antigravity PreToolUse 훅: 키 파일(.env, .env.*, 공용 키 파일)을 가리키는 도구 호출을 막는다.
 // agy print 모드는 도구 호출을 자동 승인하므로, 금지 목록(명령)만으로는 파일 읽기를 막을 수 없다.
-// 키트 스크립트(agy-research, council)만 이 훅을 쓴다: agy를 .agentic/tmp/agy/에서 실행하고 그 안의 .agents/hooks.json이 이 파일을 부른다.
+// 키트 스크립트(agy-research)만 이 훅을 쓴다: agy를 .agentic/tmp/agy/에서 실행하고 그 안의 .agents/hooks.json이 이 파일을 부른다.
 // 사용자가 프로젝트 루트에서 직접 여는 agy에는 적용되지 않는다 (agy는 현재 폴더에서 위로만 .agents/를 찾음).
 // 입력(stdin): { toolCall: { name, args } ... }  출력(stdout): {"decision":"deny"|"allow"|"ask"}
 // - 키 파일을 가리키면 deny.

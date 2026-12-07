@@ -33,7 +33,7 @@ for (let i = 0; i < args.length; i++) {
 function fallback(reason, detail = '') {
   console.log(`CODEX_UNAVAILABLE: ${reason}`);
   if (detail) console.log(detail.trim().slice(-800));
-  console.log('→ reviewer 서브에이전트로 같은 리뷰를 진행하세요.');
+  console.log('→ agy-review.mjs로 같은 리뷰를 진행하세요 (그것도 종료 코드 75면 reviewer 서브에이전트).');
   process.exit(EXIT_FALLBACK);
 }
 
