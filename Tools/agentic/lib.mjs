@@ -381,11 +381,11 @@ export function run(cmd, args, { cwd, timeoutMs, pty = false, input, env } = {})
 function shQuote(s) { return `'${String(s).replace(/'/g, `'\\''`)}'`; }
 
 // 가짜 터미널이 넣는 CR과 ANSI 제어 문자 제거
-export function stripTty(s) {
+function stripTty(s) {
   return s.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/\x1b\][^\x07]*\x07/g, '').replace(/\r/g, '').replace(/^\^D\x08\x08/, '');
 }
 
-export const QUOTA_RE = /usage limit|rate[ -]?limit|quota|429|too many requests|resource[_ ]exhausted|try again (at|in|later)/i;
+const QUOTA_RE = /usage limit|rate[ -]?limit|quota|429|too many requests|resource[_ ]exhausted|try again (at|in|later)/i;
 
 // agy를 실행할 작업 폴더를 준비한다: <root>/.agentic/tmp/agy/.agents/hooks.json이 키 파일 가드(agy-guard.mjs)를 부른다.
 // agy는 현재 폴더에서 프로젝트 루트까지 .agents/를 찾으므로, 이 폴더에서 연 agy에만 가드가 걸린다.
@@ -606,7 +606,7 @@ export function safeRelPath(p) {
 }
 
 // 바뀐 파일 중 화면 파일만 고른다 (마크업·스타일·컴포넌트). 의존성·빌드 결과 폴더는 뺀다.
-export const UI_EXTENSIONS = ['.html', '.htm', '.css', '.scss', '.sass', '.less', '.jsx', '.tsx', '.vue', '.svelte', '.astro'];
+const UI_EXTENSIONS = ['.html', '.htm', '.css', '.scss', '.sass', '.less', '.jsx', '.tsx', '.vue', '.svelte', '.astro'];
 const UI_SKIP_DIRS = ['node_modules', 'dist', 'build', '.next', 'out', 'coverage', 'vendor', '.agentic', '.claude'];
 export function pickUiFiles(paths) {
   const seen = new Set(), out = [];
