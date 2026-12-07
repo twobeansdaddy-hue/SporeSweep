@@ -1,7 +1,7 @@
 {
-  "version": "0.11.0",
-  "commit": "57ac83c",
-  "installedAt": "2026-12-07T00:38:41.561Z",
+  "version": "0.12.0",
+  "commit": "29a2cfc",
+  "installedAt": "2026-12-07T12:46:53.468Z",
   "profiles": [
     "game"
   ],
@@ -13,7 +13,7 @@
     ".agentic/decisions/risk.json": "a50ccc8294bc8bc03fe632fdd639c362f96ca5376d4f1a1e347aeb6c3b11c5ea",
     ".agentic/decisions/route.json": "4ce12c2087b7c29de8146a1ac6cedd9016c185e0a3b806a24a5a3bf650975371",
     ".agentic/PIPELINE.game.md": "c41b575cbc63211c03a2d1a466e165d291a909a643ca806a2edfc1e1b37e7dd9",
-    ".agentic/PIPELINE.md": "22d2d209fb558d96165c4cc307095cd5b7e0fa0095ab1fc197ba9505370260a3",
+    ".agentic/PIPELINE.md": "1f1b370adb3adfb06f64f938e1f2c316be501b5c6d44a89c87dec711c316882b",
     ".agentic/references/game-stack.md": "1298cb5deaf6dfdd47b26a6a2be9ef6637954783fd8346ad5f3d65e090c00919",
     ".agentic/references/ui-craft.md": "8db97f4d7c541499607ce7d81281dbf32f638bf13eaced47960a5c8984511a52",
     ".agentic/references/ui-ux.md": "23b2a72afd316bbd0a3f4bcde98b5cc981e368b090c7b97bb6da9e6daa98c539",
