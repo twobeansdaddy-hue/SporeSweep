@@ -164,5 +164,19 @@
       "attempts": 6,
       "delaySeconds": 10
     }
+  },
+  "ui": {
+    "impeccable": {
+      "enabled": false,
+      "version": "4.9.0",
+      "timeoutMs": 180000,
+      "paths": []
+    }
+  },
+  "orca": {
+    "enabled": false,
+    "agent": "claude",
+    "maxWorkers": 4,
+    "timeoutMs": 20000
   }
 }

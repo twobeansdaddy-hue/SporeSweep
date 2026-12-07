@@ -4,7 +4,6 @@
       "Bash(node tools/agentic/decide.mjs:*)",
       "Bash(node tools/agentic/agy-research.mjs:*)",
       "Bash(node tools/agentic/codex-review.mjs:*)",
-      "Bash(node tools/agentic/council.mjs:*)",
       "Bash(node tools/agentic/doctor.mjs:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
@@ -14,7 +13,13 @@
       "Bash(git add:*)",
       "Bash(git commit:*)",
       "Bash(mkdir -p .agentic/tmp)",
-      "Bash(node tools/agentic/codex-implement.mjs:*)"
+      "Bash(node tools/agentic/codex-implement.mjs:*)",
+      "Bash(node tools/agentic/agy-review.mjs:*)",
+      "Bash(node tools/agentic/tier.mjs:*)",
+      "Bash(node tools/agentic/models.mjs:*)",
+      "Bash(node tools/agentic/ci.mjs guard:*)",
+      "Bash(node tools/agentic/orca.mjs:*)",
+      "Bash(node tools/agentic/ui-check.mjs:*)"
     ],
     "ask": [
       "Bash(git push:*)",

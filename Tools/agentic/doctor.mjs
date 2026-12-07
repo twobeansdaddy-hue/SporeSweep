@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { plan as ciPlan } from './ci.mjs';
 import { cdConfig, validate as cdValidate } from './cd.mjs';
-import { findRoot, loadEnv, loadConfig, childEnv, globalEnvPath, readRegistry, compareVersions, stageSettings, codexModelArgs, agyModelArgs, autoSelectOn, tierNames, withTier, TIER_TARGETS, SUBAGENT_MODELS, hasCommand, run } from './lib.mjs';
+import { findRoot, loadEnv, loadConfig, childEnv, globalEnvPath, readRegistry, compareVersions, stageSettings, codexModelArgs, agyModelArgs, autoSelectOn, tierNames, withTier, TIER_TARGETS, SUBAGENT_MODELS, hasCommand, run, orcaSettings, uiCheckSettings } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = findRoot(HERE);
@@ -30,6 +30,22 @@ for (const [cmd, hint] of [
   ['codex', 'npm i -g @openai/codex → codex login'],
   ['agy', 'curl -fsSL https://antigravity.google/cli/install.sh | bash → agy 실행 후 로그인'],
 ]) add(hasCommand(cmd) ? 'OK' : (cmd === 'git' || cmd === 'claude' ? 'FAIL' : 'WARN'), `${cmd} 설치`, hasCommand(cmd) ? '' : hint);
+
+// Orca (선택): config.json orca.enabled가 참일 때만 경고한다. 런타임·작업 공간은 orca.mjs status가 본다.
+{
+  const o = orcaSettings(loadConfig(ROOT)), has = hasCommand('orca');
+  if (o.errors.length) add('WARN', 'Orca 설정', o.errors.join(', '));
+  if (o.enabled) add(has ? 'OK' : 'WARN', 'orca 설치 (워커 켜짐)', has ? `에이전트 ${o.agent}, 동시 ${o.maxWorkers}개 — 사용 가능 여부: node tools/agentic/orca.mjs status` : 'Orca 앱 설치 — 없으면 오케스트레이터가 순차 구현');
+  else if (has) add('OK', 'orca 설치 (워커 꺼짐)', '병렬 구현에 쓰려면 config.json orca.enabled를 true로');
+}
+
+// UI 규칙 검사 (config.json ui.impeccable). 설정만 본다 — 실제 검사는 ui-check.mjs가 npx로 내려받아 돌린다.
+{
+  const u = uiCheckSettings(loadConfig(ROOT));
+  if (u.errors.length) add('WARN', 'UI 검사 설정', u.errors.join(', '));
+  else if (u.enabled) add('OK', `UI 검사 켜짐 (impeccable ${u.version})`, '화면을 바꾸면 node tools/agentic/ui-check.mjs — 처음 실행 때 npm에서 내려받음');
+  else add('OK', 'UI 검사 꺼짐', '웹 화면이 있는 프로젝트면 config.json ui.impeccable.enabled를 true로');
+}
 
 if (hasCommand('codex')) {
   const r = await run('codex', ['login', 'status'], { timeoutMs: 20000, env: childEnv() });
@@ -81,7 +97,7 @@ function stageCheck(cfg, stage, agent) {
   if (stage === 'subagents' && !SUBAGENT_MODELS.includes(model)) problems.push(`모델은 ${SUBAGENT_MODELS.filter(Boolean).join('|')} 중 하나`);
   return { problems, text: `${model || '기본값'} / 강도 ${effort || '기본값'}` };
 }
-for (const [stage, agent] of [['review', 'codex'], ['implement', 'codex'], ['council', 'codex'], ['council', 'agy'], ['research', 'agy'], ['subagents', 'reviewer'], ['subagents', 'researcher']]) {
+for (const [stage, agent] of [['review', 'codex'], ['implement', 'codex'], ['review', 'agy'], ['research', 'agy'], ['subagents', 'reviewer'], ['subagents', 'researcher']]) {
   const { problems, text } = stageCheck(CONFIG, stage, agent);
   add(problems.length ? 'WARN' : 'OK', `모델 ${stage}.${agent}`, problems.length ? problems.join(', ') : text);
 }
@@ -95,7 +111,7 @@ else for (const tier of tierNames(CONFIG)) {
     for (const [stage, agent] of TIER_TARGETS) {
       const c = stageCheck(cfg, stage, agent);
       problems.push(...c.problems.map((p) => `${stage}.${agent}: ${p}`));
-      parts.push(`${agent === 'codex' ? `codex(${stage})` : agent} ${c.text}`);
+      parts.push(`${stage === 'subagents' ? agent : `${stage}.${agent}`} ${c.text}`);
     }
   } catch (e) { problems.push(e.message); }
   add(problems.length ? 'WARN' : 'OK', `등급 ${tier}`, problems.length ? problems.join(', ') : parts.join(' · '));
