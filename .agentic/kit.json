@@ -1,7 +1,7 @@
 {
-  "version": "0.12.0",
-  "commit": "29a2cfc",
-  "installedAt": "2026-12-07T12:46:53.468Z",
+  "version": "0.13.0",
+  "commit": "f8d8270",
+  "installedAt": "2026-12-07T23:52:33.586Z",
   "profiles": [
     "game"
   ],
@@ -36,7 +36,7 @@
     "tools/agentic/decide.mjs": "9dd44bf0afc96b384096ad4b94f6cc322d9e70d193eece6726d16e91e5e02394",
     "tools/agentic/doctor.mjs": "9fb9ce2452464f2f6d3569990a172ec501a1ec9183ebe8daa5768d5a5ccdf557",
     "tools/agentic/env-run.mjs": "74f96486a75b5606a9ac655b51dac5d7910d85d50fd68ad82a6d40ba5dc29e1c",
-    "tools/agentic/lib.mjs": "ce72f4cf5d65a44b77e2c2be9dfc9028dda9a0434d6cadf92ddcbace72e93d6d",
+    "tools/agentic/lib.mjs": "fcd4a4262daa35ec0df06cc104d9e5ee699397c96ab22acd75fab7cda656e467",
     "tools/agentic/models.mjs": "74924f62cf8d01b23cc388e9f76d97697b3df4658e575d97b5a36406b240b3f5",
     "tools/agentic/orca.mjs": "e2ab54108788e9993c315f02931354ee7b857d5fb081707caf76ed7eadc800e4",
     "tools/agentic/tier.mjs": "b750df94cf77425066386e38ba2dc7d051619f247483d24c96bdaaf532f2b48d",
