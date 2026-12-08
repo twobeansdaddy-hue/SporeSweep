@@ -500,7 +500,7 @@ export function agyFailure(text) {
 }
 
 // Orca 워커 설정 (config.json의 orca). 없거나 빈 값은 기본값, 잘못된 값은 기본값을 쓰고 errors에 남긴다.
-// enabled가 참일 때만 오케스트레이터가 독립 단계를 Orca 워커에 나눠 맡긴다 (PIPELINE "Orca 워커로 나눠 구현").
+// enabled가 참일 때만 오케스트레이터가 독립 단계를 Orca 워커에 나눠 맡긴다 (.agentic/references/orca-workers.md).
 export const ORCA_DEFAULTS = { enabled: false, agent: 'claude', maxWorkers: 4, timeoutMs: 20000 };
 export function orcaSettings(config) {
   const raw = config?.orca, errors = [];
