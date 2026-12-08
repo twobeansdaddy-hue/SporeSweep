@@ -163,8 +163,9 @@ node tools/agentic/decide.mjs rea --state "<무엇을 알아야 하는지 + 대�
     고친 뒤 다시 돌린다 (최대 2회).
   - 종료 코드 75(검사 실패: npx 없음·내려받기 실패·시간 초과)면 검사 없이 진행하고 `reason`을 보고에 적는다.
   - 규칙 검사는 걸리는 패턴만 찾는다. 통과해도 `ui-craft.md`의 스크린샷 자가 검수는 그대로 한다.
-- `.agentic/config.json`의 `ci.enabled`가 참이면 `node tools/agentic/ci.mjs run`으로 CI와 같은 검사를 로컬에서 돌린다.
-  커밋 전에는 `node tools/agentic/ci.mjs guard`로 비밀값·`.env`가 섞이지 않았는지 확인한다.
+- CI는 로컬에서 돌린다 (GitHub Actions는 `ci.github`를 켠 프로젝트만 쓴다). 커밋 전에는 `node tools/agentic/ci.mjs guard`로 비밀값·`.env`가
+  섞이지 않았는지 확인하고, `ci.enabled`가 참이면 `node tools/agentic/ci.mjs run`으로 프로젝트 검사를 돌린다. 실패하면 고치고 다시 돌린다.
+  결과(통과·실패한 단계)는 보고와 PR 본문에 적는다. GitHub의 체크 표시가 없으므로 이 기록이 검사 근거다.
 
 #### 4-0. 조각을 Codex에게 맡기기 (선택)
 작업이 서로 다른 파일을 고치는 독립된 조각으로 나뉘고, 조각마다 지시를 몇 문장으로 완결되게 쓸 수 있을 때만 쓴다.

@@ -152,7 +152,11 @@ if (selfPkg?.name !== 'agentic-kit') {
   const p = ciPlan(loadConfig(ROOT));
   const top = spawnSync('git', ['-C', ROOT, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
   const atTop = top.status !== 0 || realpathSync(top.stdout.trim()) === realpathSync(ROOT);
-  if (!existsSync(join(ROOT, '.github', 'workflows', 'agentic-ci.yml'))) add('WARN', 'CI 워크플로 없음', 'install.mjs <경로> --update 로 .github/workflows/agentic-ci.yml 설치');
+  const wfExists = existsSync(join(ROOT, '.github', 'workflows', 'agentic-ci.yml'));
+  const wantGithub = loadConfig(ROOT)?.ci?.github === true;
+  if (!wantGithub && !wfExists) add('OK', p.enabled ? `로컬 CI 켜짐 (${p.steps}단계)` : '로컬 CI 비밀값 검사만', p.enabled ? 'push 전에 node tools/agentic/ci.mjs run' : '프로젝트 검사를 켜려면 node tools/agentic/ci.mjs suggest');
+  else if (!wantGithub) add('WARN', 'GitHub CI 워크플로가 남아 있음', 'ci.github가 거짓인데 .github/workflows/agentic-ci.yml이 있습니다 (프로젝트에서 고친 파일이라 지우지 않음) — 쓰지 않으면 지우세요');
+  else if (!wfExists) add('WARN', 'CI 워크플로 없음', 'install.mjs <경로> --update 로 .github/workflows/agentic-ci.yml 설치');
   else if (!atTop) add('WARN', 'CI 워크플로가 동작하지 않는 위치', `키트가 저장소 하위 폴더에 설치됨 — GitHub은 ${top.stdout.trim()}/.github/workflows만 읽습니다. 최상위 워크플로에서 이 폴더를 working-directory로 지정하세요`);
   else if (p.enabled) add('OK', `CI 켜짐 (${p.steps}단계, ${p.runner})`, '로컬 확인: node tools/agentic/ci.mjs run');
   else add('OK', 'CI 비밀값 검사만', '프로젝트 검사를 켜려면 node tools/agentic/ci.mjs suggest');

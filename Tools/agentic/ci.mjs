@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CI 도우미. .github/workflows/agentic-ci.yml 이 부르고, 로컬에서도 같은 검사를 돌릴 수 있다.
+// CI 도우미. 기본은 로컬 CI다 (커밋 전 guard, push 전 run). ci.github가 참이면 .github/workflows/agentic-ci.yml도 같은 검사를 부른다.
 //
 //   node tools/agentic/ci.mjs guard            비밀값·.env 커밋 검사 (모든 저장소에서 항상 돈다)
 //   node tools/agentic/ci.mjs plan             config.json의 ci 설정을 GitHub Actions 출력으로 낸다
@@ -17,6 +17,7 @@ import { findRoot, loadConfig } from './lib.mjs';
 
 export const CI_DEFAULTS = {
   enabled: false,
+  github: false,
   runner: 'ubuntu-latest',
   node: '22',
   timeoutMinutes: 20,
