@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Orca 워커를 지금 쓸 수 있는지 확인한다 (바꾸는 것 없음: 앱을 켜거나 저장소를 등록하지 않는다).
-// 오케스트레이터는 1단계에서 독립 단계를 Orca 워커에 나눌지 정할 때 이 결과를 본다 (PIPELINE "Orca 워커로 나눠 구현").
+// 오케스트레이터는 1단계에서 독립 단계를 Orca 워커에 나눌지 정할 때 이 결과를 본다 (.agentic/references/orca-workers.md).
 // 사용: node tools/agentic/orca.mjs status
 // 출력: JSON { enabled, ready, reason, version, agent, maxWorkers, checks, next }
 // 종료 코드: 0 (쓸 수 없어도 0, ready: false와 이유) / 2 사용법 오류
