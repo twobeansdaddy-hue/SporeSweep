@@ -84,7 +84,7 @@ export function loadEnvFile(file) {
 
 // 외부 에이전트(codex·agy) 자식 프로세스에 넘기지 않는 키: 키 파일에서 읽은 모든 변수와,
 // 셸에 있더라도 키트·서비스 키로 알려진 이름(ElevenLabs 등). 프로젝트 스크립트에는 env-run.mjs로 넘긴다.
-const KIT_SECRET_RE = /^(CLOUDFLARE_|TYPESAFE_|OPENROUTER_|DECIDE_LOCAL_|ELEVENLABS_)/;
+const KIT_SECRET_RE = /^(CLOUDFLARE_|TYPESAFE_|OPENROUTER_|DECIDE_LOCAL_|DECIDE_OPENAI_|ELEVENLABS_)/;
 // strict: 파일을 고칠 수 있는 외부 에이전트(codex-implement)용. 이름이 비밀값처럼 보이는 셸 변수도 뺀다
 // (GITHUB_TOKEN, AWS_SECRET_ACCESS_KEY, NPM_TOKEN 등). Codex 자신의 인증에 쓰이는 OPENAI_·CODEX_ 변수는 남긴다.
 const GENERIC_SECRET_RE = /(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL|SESSION_?KEY|ACCESS_?KEY)/i;

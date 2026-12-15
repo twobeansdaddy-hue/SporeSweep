@@ -23,6 +23,7 @@ import { runSteps, scanDir } from './ci.mjs';
 
 export const CD_DEFAULTS = {
   enabled: false,
+  github: false,
   target: '',
   pages: { project: '', dir: '', branch: 'main', wrangler: '4.151.3', node: '22', build: [], required: ['index.html'], verifyUrl: '', verifyPaths: ['/'] },
   dockerSsh: {

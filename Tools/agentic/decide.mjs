@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// System 1 결정 레이어: Jev 호환(System One) API로 정해진 질문에 대한 판정을 받는다.
+// System 1 결정 레이어: Jev 호환(System One) API 또는 OpenAI 호환 채팅 서버로 정해진 질문에 대한 판정을 받는다.
 // 사용: node tools/agentic/decide.mjs <kind> [--state "..."] [--state-file path]... [--provider name] [--dry-run]
 //       node tools/agentic/decide.mjs --list
 // 어떤 오류가 나도 종료 코드 0과 함께 {"fallback": true}를 출력한다 (fail-open). 사용법 오류만 2.
@@ -53,7 +53,103 @@ const PROVIDERS = {
     }),
     defaultModel: 'laya-multilingual',
   },
+  openai: {
+    // OpenAI 호환 채팅 서버 (basalt·llama.cpp·vLLM 등). Decision API가 없으므로 질문을 JSON 답으로 받아 바꾼다.
+    maxStateChars: 30000,
+    ready: () => process.env.DECIDE_OPENAI_URL ? null : 'DECIDE_OPENAI_URL 없음',
+    request: () => ({
+      url: `${process.env.DECIDE_OPENAI_URL.replace(/\/$/, '')}/chat/completions`,
+      headers: process.env.DECIDE_OPENAI_KEY ? { Authorization: `Bearer ${process.env.DECIDE_OPENAI_KEY}` } : {},
+    }),
+    defaultModel: process.env.DECIDE_OPENAI_MODEL || 'local',
+    chat: true,
+  },
 };
+
+// ── OpenAI 호환 채팅 provider: 질문 → 프롬프트, 답 JSON → Decision API answers ──
+const choiceOptions = (q) => Array.isArray(q.criteria) ? q.criteria.map(String) : Object.keys(q.criteria ?? {});
+const scoreLevels = (q) => Array.isArray(q.criteria) ? q.criteria.map(String) : [];
+
+function answerTemplate(questions) {
+  const t = {};
+  for (const [id, q] of Object.entries(questions)) {
+    if (q.type === 'noul') t[id] = { p_yes: 0.5 };
+    else if (q.type === 'choice') t[id] = { probabilities: Object.fromEntries(choiceOptions(q).map((o) => [o, 0])) };
+    else if (q.type === 'score') t[id] = { probabilities: Object.fromEntries(scoreLevels(q).map((_, i) => [String(i), 0])) };
+  }
+  return t;
+}
+
+function chatBody(model, state, questions) {
+  const lines = [];
+  for (const [id, q] of Object.entries(questions)) {
+    lines.push(`- ${id} (${q.type}): ${q.instructions ?? ''}`);
+    if (q.type === 'choice') for (const o of choiceOptions(q)) lines.push(`    ${o}: ${Array.isArray(q.criteria) ? o : q.criteria[o]}`);
+    if (q.type === 'score') scoreLevels(q).forEach((c, i) => lines.push(`    ${i}: ${c}`));
+  }
+  const system = [
+    'You are a careful judge inside a software-agent orchestrator. Read the STATE and answer every question.',
+    'Reply with exactly one JSON object shaped like the TEMPLATE, nothing else.',
+    'noul: p_yes = probability (0..1) that the answer is yes.',
+    'choice / score: probabilities over every listed option or level, summing to 1. Spread probability when unsure.',
+  ].join('\n');
+  const user = `STATE:\n${state}\n\nQUESTIONS:\n${lines.join('\n')}\n\nTEMPLATE (replace the numbers):\n${JSON.stringify(answerTemplate(questions))}`;
+  const body = {
+    model, temperature: 0, max_tokens: 1000,
+    response_format: { type: 'json_object' },
+    messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+  };
+  // 생각 모델이면 판정은 빠르게. 빈 값(DECIDE_OPENAI_REASONING=)이면 서버 기본값을 쓴다.
+  const effort = process.env.DECIDE_OPENAI_REASONING ?? 'none';
+  if (effort) body.reasoning_effort = effort;
+  return body;
+}
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+
+// 확률 분포는 { 선택지: 숫자 } 객체만 받는다 (문자열·배열은 인덱스로 읽히므로 거부). 최댓값으로 먼저 나눠 합이 넘치지 않게 한다.
+function normalize(keys, raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const vals = keys.map((k) => Math.max(0, num(raw[k]) ?? 0));
+  const max = Math.max(...vals);
+  if (!(max > 0)) return null;
+  const sum = vals.reduce((s, v) => s + v / max, 0);
+  return Object.fromEntries(keys.map((k, i) => [k, round(vals[i] / max / sum)]));
+}
+
+// 모델 답(JSON)을 Decision API answers로 바꾼다. 읽을 수 없는 답은 넣지 않는다 (그 질문은 불확실로 처리됨).
+function chatAnswers(content, questions) {
+  const text = String(content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '');
+  const start = text.indexOf('{'), end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error(`JSON 답 없음: ${text.slice(0, 300)}`);
+  const parsed = JSON.parse(text.slice(start, end + 1));
+  const answers = {};
+  for (const [id, q] of Object.entries(questions)) {
+    const a = parsed[id];
+    if (a === undefined || a === null) continue;
+    if (q.type === 'noul') {
+      const p = num(typeof a === 'object' ? (a.p_yes ?? a.p ?? a.noul) : a);
+      if (p !== null) answers[id] = { type: 'noul', noul: Math.max(0, Math.min(1, p)) };
+    } else if (q.type === 'choice') {
+      const keys = choiceOptions(q);
+      const probs = typeof a === 'string' ? (keys.includes(a) ? Object.fromEntries(keys.map((k) => [k, k === a ? 1 : 0])) : null) : normalize(keys, a.probabilities ?? a);
+      if (probs) answers[id] = { type: 'choice', choice: keys.reduce((b, k) => (probs[k] > probs[b] ? k : b), keys[0]), probabilities: probs };
+    } else if (q.type === 'score') {
+      const levels = scoreLevels(q);
+      const keys = levels.map((_, i) => String(i));
+      const direct = num(a);
+      const probs = direct !== null
+        ? (Number.isInteger(direct) && direct >= 0 && direct < keys.length ? Object.fromEntries(keys.map((k) => [k, Number(k) === direct ? 1 : 0])) : null)
+        : normalize(keys, a.probabilities ?? a);
+      if (probs) answers[id] = {
+        type: 'score', probabilities: probs,
+        score: round(keys.reduce((s, k) => s + Number(k) * probs[k], 0)),
+        legend: Object.fromEntries(levels.map((c, i) => [String(i), c])),
+      };
+    }
+  }
+  return answers;
+}
 
 function usage(msg) {
   if (msg) console.error(`오류: ${msg}`);
@@ -144,12 +240,17 @@ async function callProvider(name, model, body, timeoutMs) {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
-      body: JSON.stringify(body),
+      body: JSON.stringify(p.chat ? chatBody(body.model, body.state, body.questions) : body),
       signal: ctrl.signal,
     });
     const text = await res.text();
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 300)}`);
     let json = JSON.parse(text);
+    if (p.chat) {
+      const content = json?.choices?.[0]?.message?.content;
+      if (!content) throw new Error(`choices 없음: ${text.slice(0, 300)}`);
+      return { model: json.model, usage: json.usage, answers: chatAnswers(content, body.questions) };
+    }
     if (json && json.result && json.result.answers) json = json.result; // Cloudflare REST 래퍼 해제
     if (!json.answers) throw new Error(`answers 없음: ${text.slice(0, 300)}`);
     return json;
@@ -210,7 +311,8 @@ async function main() {
     const model = CONFIG.models?.[name] || p.defaultModel;
     const body = { model, state: state.slice(0, p.maxStateChars), questions: def.questions };
     if (args.dryRun) {
-      console.log(JSON.stringify({ provider: name, request: { url: p.request(model).url, body } }, null, 2));
+      const sent = p.chat ? chatBody(model, body.state, body.questions) : body;
+      console.log(JSON.stringify({ provider: name, request: { url: p.request(model).url, body: sent } }, null, 2));
       return;
     }
     const t0 = Date.now();

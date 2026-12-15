@@ -19,10 +19,12 @@
       "Bash(node tools/agentic/models.mjs:*)",
       "Bash(node tools/agentic/ci.mjs guard:*)",
       "Bash(node tools/agentic/orca.mjs:*)",
-      "Bash(node tools/agentic/ui-check.mjs:*)"
+      "Bash(node tools/agentic/ui-check.mjs:*)",
+      "Bash(git push -u origin agentic/*)",
+      "Bash(git push origin agentic/*)",
+      "Bash(gh pr create *)"
     ],
     "ask": [
-      "Bash(git push:*)",
       "Bash(git merge:*)",
       "Bash(git rebase:*)",
       "Bash(npx rea-agents:*)",
@@ -40,7 +42,21 @@
       "Bash(npm i -g @cookyman/skillmaru:*)",
       "Bash(pnpm dlx @cookyman/skillmaru:*)",
       "Bash(bunx @cookyman/skillmaru:*)",
-      "Bash(yarn dlx @cookyman/skillmaru:*)"
+      "Bash(yarn dlx @cookyman/skillmaru:*)",
+      "Bash(git push)",
+      "Bash(git push *:refs/*)",
+      "Bash(git push *:master*)",
+      "Bash(git push *:main*)",
+      "Bash(git push origin agentic/* *)",
+      "Bash(git push -u origin agentic/* *)",
+      "Bash(git push * main*)",
+      "Bash(git push * master*)",
+      "Bash(git push *HEAD*)",
+      "Bash(git push *--all*)",
+      "Bash(git push *--mirror*)",
+      "Bash(git push *--tags*)",
+      "Bash(git push *--delete*)",
+      "Bash(git push * -d *)"
     ],
     "deny": [
       "Bash(rm -rf:*)",
@@ -49,7 +65,15 @@
       "Bash(git reset --hard:*)",
       "Read(./.env)",
       "Read(./.env.*)",
-      "Read(~/.config/agentic-kit/**)"
+      "Read(~/.config/agentic-kit/**)",
+      "Bash(git push *--force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git push +*)",
+      "Bash(git push -uf*)",
+      "Bash(git push -fu*)",
+      "Bash(git push * -uf*)",
+      "Bash(git push * -fu*)"
     ]
   }
 }

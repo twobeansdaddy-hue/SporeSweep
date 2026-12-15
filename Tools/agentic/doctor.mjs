@@ -69,7 +69,7 @@ if (hasCommand('agy')) {
 // 결정 모델 키
 const cf = process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN;
 add(cf ? 'OK' : 'WARN', 'Cloudflare 키', cf ? '' : `${globalEnvPath()} 에 채우기 (모든 프로젝트 공용) — 없으면 판정 단계를 건너뜀`);
-for (const k of ['TYPESAFE_API_KEY', 'OPENROUTER_API_KEY', 'DECIDE_LOCAL_URL']) if (process.env[k]) add('OK', `${k} 설정됨`);
+for (const k of ['TYPESAFE_API_KEY', 'OPENROUTER_API_KEY', 'DECIDE_LOCAL_URL', 'DECIDE_OPENAI_URL']) if (process.env[k]) add('OK', `${k} 설정됨`);
 // 프로젝트 스크립트용 서비스 키 (env-run으로 넘겨줌). 없어도 키트 동작에는 문제없으므로 있을 때만 표시한다.
 const serviceKeys = ['ELEVENLABS_API_KEY', 'CLOUDFLARE_PAGES_API_TOKEN'].filter((k) => process.env[k]);
 if (serviceKeys.length) add('OK', `서비스 키 설정됨: ${serviceKeys.join(', ')}`, 'node tools/agentic/env-run.mjs -- <명령> 으로 프로젝트 스크립트에 넘김');
