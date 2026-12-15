@@ -178,5 +178,8 @@
     "agent": "claude",
     "maxWorkers": 4,
     "timeoutMs": 20000
+  },
+  "rea": {
+    "enabled": false
   }
 }
